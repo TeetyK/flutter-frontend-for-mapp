@@ -1,0 +1,60 @@
+================================================================================
+MOBILE BANKING FLUTTER - SESSION LOG / PROMPT RECORD
+================================================================================
+วันที่: 2026-12-18
+โฟลเดอร์โปรเจกต์: F:\m_app
+ภาษา: Flutter / Dart
+Backend: Golang (ยังไม่พร้อม ใช้ mock data ก่อน)
+
+--------------------------------------------------------------------------------
+สรุปการสนทนา (Prompt ที่คุยกัน)
+--------------------------------------------------------------------------------
+
+1) ครั้งที่ 1 - ขอออกแบบ front-end mobile-app banking flutter/dart เชื่อม golang backend
+   - สำรวจโฟลเดอร์เดิม: มีแค่ lib/main.dart เป็น Flutter template เริ่มต้น
+   - ออกแบบหน้าจอหลัก: login, register, home (บัญชี), transactions, transfer, profile
+   - เพิ่ม dependencies ใน pubspec.yaml: dio, provider, flutter_secure_storage, intl, fluttertoast
+   - เขียนโค้ดทั้งหมดในไฟล์เดียว lib/main.dart (models, api, state, theme, screens)
+   - แก้ไขข้อผิดพลาด compilation หลายจุด (material_ui vs material, CardTheme, register method, intl version conflict)
+   - flutter analyze ผ่าน (ไม่มี error/warning)
+
+2) ครั้งที่ 2 - ปรับเป็น clean architecture ให้หน่อย ตามโฟรเดอร์ที่วางไว้ ไม่เห็นวางตัวไฟล์เลย
+   ขอ user, pass สำหรับ test หน่อย พอดีว่า golang ยังไม่ได้ทำระบบ เราจะเทส Front end ก่อน
+   แล้วทำ Design Slop ลดลงหน่อย (design เรียบง่ายขึ้น / minimal)
+
+   ทำดังนี้:
+   - ลบโฟลเดอร์เก่า (providers, services, screens, widgets, theme, utils) ทิ้งทั้งหมด
+   - สร้างโครงสร้าง Clean Architecture ใหม่:
+       lib/
+         domain/        (entities, repositories, usecases)
+         data/          (models, datasources, repositories impl)
+         application/   (auth_notifier, banking_notifier)
+         presentation/  (theme, widgets, screens)
+   - เตรียม mock user/pass สำหรับทดสอบ frontend โดยไม่ต้องพึ่ง backend Go
+   - ออกแบบ UI เรียบง่าย (minimal): สี Navy/เขียว/แดง, card มุมมน, toast แจ้งเตือน, ภาษาไทย
+   - แก้ error Provider ไม่เจอ (cannot find correct Provider<AuthRepository>) โดยย้าย DI ออกมาสร้างภายนอก MultiProvider
+   - flutter analyze ผ่าน (ไม่มี error/warning)
+
+--------------------------------------------------------------------------------
+บัญชีทดสอบ (Mock Login)
+--------------------------------------------------------------------------------
+อีเมล: test@bank.com
+รหัสผ่าน: 123456
+
+หลัง login จะมี mock user ชื่อ "ทดสอบ ลูกค้า" และ mock accounts 2 บัญชี:
+- บัญชีออมทรัพย์ 1234567890 ยอด 55,000.00 THB
+- บัญชีกระแสรายวัน 0987654321 ยอด 120,000.50 THB
+
+--------------------------------------------------------------------------------
+ขั้นตอนถัดไปที่แนะนำ
+--------------------------------------------------------------------------------
+1. รันทดสอบบน emulator/เครื่องจริง: flutter run
+2. เมื่อ backend Go พร้อม ให้แก้ไฟล์:
+   - lib/data/repositories/auth_repository_impl.dart
+   - lib/data/repositories/banking_repository_impl.dart
+   เปลี่ยนจาก mock เป็นเรียก remote API จริง
+3. ต้องการ commit ลง git branch main หรือไม่ แจ้งได้ครับ
+
+================================================================================
+สิ้นสุดไฟล์ log
+================================================================================

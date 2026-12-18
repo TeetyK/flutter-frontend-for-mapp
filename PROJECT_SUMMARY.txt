@@ -1,0 +1,390 @@
+================================================================================
+MOBILE BANKING FLUTTER - PROJECT SUMMARY (ภาษาไทย)
+================================================================================
+วันที่สรุป: 2026-12-18
+โฟลเดอร์: F:\m_app
+ภาษา/เฟรมเวิร์ก: Flutter / Dart
+สถาปัตยกรรม: Clean Architecture (Domain / Data / Application / Presentation)
+Backend: Golang (ยังไม่พร้อม ใช้ mock data ทดสอบ frontend ก่อน)
+
+--------------------------------------------------------------------------------
+1. โครงสร้างโฟลเดอร์ทั้งหมด (lib/)
+--------------------------------------------------------------------------------
+
+lib/
+├── main.dart                              จุดเริ่มต้นของแอป + Dependency Injection
+├── app_injection.dart                     (ไฟล์สำรอง สำหรับจัด provider list)
+│
+├── domain/                                ชั้นธุรกรรม (ไม่รู้ว่าใช้ Flutter หรืออะไร)
+│   ├── entities/
+│   │   ├── user.dart                      ข้อมูลผู้ใช้ (id, name, email, phone)
+│   │   ├── account.dart                   ข้อมูลบัญชี (เลขที่บัญชี, ประเภท, ยอดเงิน, สถานะล็อก)
+│   │   └── transaction.dart               รายการธุรกรรม (ประเภท, จำนวน, วันที่, สถานะ)
+│   ├── repositories/
+│   │   ├── auth_repository.dart           Interface สำหรับ login/register/logout/check token
+│   │   └── banking_repository.dart        Interface สำหรับดึงบัญชี/ธุรกรรม/โอนเงิน
+│   └── usecases/
+│       ├── login_usecase.dart             Use case: เข้าสู่ระบบ
+│       ├── register_usecase.dart          Use case: สมัครสมาชิก
+│       ├── logout_usecase.dart            Use case: ออกจากระบบ
+│       ├── get_accounts_usecase.dart      Use case: ดึงรายชื่อบัญชี
+│       ├── get_transactions_usecase.dart  Use case: ดึงรายการธุรกรรม
+│       └── transfer_usecase.dart          Use case: โอนเงิน
+│
+├── data/                                  ชั้นข้อมูล (รู้แค่ domain เท่านั้น)
+│   ├── models/
+│   │   ├── user_model.dart                แปลง JSON <-> User (สำหรับ API)
+│   │   ├── account_model.dart             แปลง JSON <-> Account
+│   │   └── transaction_model.dart         แปลง JSON <-> Transaction
+│   ├── datasources/
+│   │   ├── auth_local_datasource.dart     เก็บ/อ่าน token ใน flutter_secure_storage
+│   │   ├── auth_remote_datasource.dart    เรียก REST API auth (login/register/logout/profile)
+│   │   └── banking_remote_datasource.dart เรียก REST API banking (accounts/transactions/transfer)
+│   └── repositories/
+│       ├── auth_repository_impl.dart      implement AuthRepository (มี mock login/test user)
+│       └── banking_repository_impl.dart   implement BankingRepository (มี mock accounts/transfer)
+│
+├── application/                           ชั้นจัดการสถานะ (State Management)
+│   ├── auth_notifier.dart                 Provider สำหรับ auth state (login/logout/user)
+│   └── banking_notifier.dart              Provider สำหรับ banking state (accounts/transactions/transfer)
+│
+└── presentation/                          ชั้น UI
+    ├── theme/app_theme.dart               ธีมสี (Navy/เขียว/แดง/พื้นหลัง)
+    ├── widgets/
+    │   ├── bottom_nav.dart                แถบนำทางล่าง 4 เมนู
+    │   └── helpers.dart                   ฟอร์แมตเงิน THB, ซ่อนเลขบัญชี, สร้าง ListTile ธุรกรรม
+    └── screens/
+        ├── login_screen.dart              หน้าเข้าสู่ระบบ
+        ├── register_screen.dart           หน้าสมัครสมาชิก
+        ├── home_screen.dart               หน้าแรก แสดงรายชื่อบัญชี + ยอดเงิน
+        ├── transactions_screen.dart       หน้าประวัติธุรกรรม
+        ├── transfer_screen.dart           หน้าโอนเงิน
+        └── profile_screen.dart            หน้าโปรไฟล์ + ออกจากระบบ
+
+--------------------------------------------------------------------------------
+2. Dependencies ใน pubspec.yaml และหน้าที่ของแต่ละตัว
+--------------------------------------------------------------------------------
+
+package                 หน้าที่
+-------                 ------
+flutter                 SDK หลักของ Flutter
+dio                     HTTP client เรียก API backend (Golang)
+provider                จัดการ state (login session, บัญชี, ธุรกรรม)
+flutter_secure_storage  เก็บ access token อย่างปลอดภัยบนมือถือ (Keychain/Keystore)
+intl                    ฟอร์แมตวันที่และเงินบาทภาษาไทย (฿, th_TH)
+fluttertoast            แสดง toast แจ้งเตือน (สำเร็จ/ผิดพลาด)
+material_ui             UI framework หลักของโปรเจกต์
+cupertino_icons         ไอคอนสไตล์ iOS
+
+--------------------------------------------------------------------------------
+3. รายละเอียดแต่ละไฟล์ (import อันนี้ทำอะไร / function ทำอะไร / widget ตรงนี้กดแล้วทำงานอะไร)
+--------------------------------------------------------------------------------
+
+================================================================================
+A. lib/main.dart  (Entry Point + DI)
+================================================================================
+import 'package:flutter/material.dart'      สร้าง UI ของ Flutter
+import 'package:dio/dio.dart'               สร้าง Dio client สำหรับเรียก API
+import 'package:flutter_secure_storage/flutter_secure_storage.dart'  เก็บ token อย่างปลอดภัย
+import 'package:provider/provider.dart'     จัดการ dependency injection และ state
+import 'application/auth_notifier.dart'     สร้าง AuthNotifier
+import 'application/banking_notifier.dart'  สร้าง BankingNotifier
+import 'domain/repositories/auth_repository.dart'   ประเภท AuthRepository
+import 'domain/repositories/banking_repository.dart' ประเภท BankingRepository
+import 'domain/usecases/*.dart'             สร้าง use case instances
+import 'data/datasources/*.dart'            สร้าง datasource instances (local + remote)
+import 'data/repositories/*.dart'           สร้าง repository implementations
+import 'presentation/screens/*.dart'        หน้าจอทั้งหมดของแอป
+import 'presentation/theme/app_theme.dart'  ธีมสีของแอป
+
+class MyApp extends StatelessWidget
+  build() -> คืนค่า MultiProvider ที่มี providers ทั้งหมด + MaterialApp
+  - สร้าง dio, storage, datasources, repositories, use cases ภายนอก MultiProvider
+  - ส่งค่าเข้า Provider.value ทุกตัวเพื่อไม่ให้เกิด error "cannot find correct Provider"
+  - กำหนด routes: /login, /register, /home, /transactions, /transfer, /profile
+  - initialRoute = '/login' (เริ่มที่หน้า login)
+
+================================================================================
+B. lib/domain/entities/user.dart
+================================================================================
+class User
+  ฟิลด์: id, name, email, phone
+  method: copyWith() -> สร้างสำเนาของ user พร้อมแก้ไขฟิลด์บางส่วน
+
+================================================================================
+C. lib/domain/entities/account.dart
+================================================================================
+class Account
+  ฟิลด์: id, accountNumber, accountType, balance, currency, isLocked
+  getter typeLabel -> คืนข้อความภาษาไทย เช่น "บัญชีออมทรัพย์", "บัญชีกระแสรายวัน"
+  method: copyWith() -> สร้างสำเนาของบัญชี
+
+================================================================================
+D. lib/domain/entities/transaction.dart
+================================================================================
+class Transaction
+  ฟิลด์: id, accountId, type, amount, currency, status, createdAt, counterparty, note
+  getter isIncome -> true ถ้า type เป็น deposit หรือ transfer_in
+  getter typeLabel -> คืนข้อความภาษาไทย เช่น "ฝากเงิน", "ถอนเงิน", "โอนเงิน", "ชำระเงิน"
+
+================================================================================
+E. lib/domain/repositories/auth_repository.dart
+================================================================================
+abstract class AuthRepository
+  login(email, password) -> ({String token, User user})
+  register(...) -> ({String token, User user})
+  logout() -> void
+  isLoggedIn() -> bool
+  getToken() -> String?
+  getCurrentUser() -> User?
+
+================================================================================
+F. lib/domain/repositories/banking_repository.dart
+================================================================================
+abstract class BankingRepository
+  getAccounts() -> List<Account>
+  getTransactions(accountId) -> List<Transaction>
+  transfer({fromAccountId, toAccountNumber, amount, note}) -> bool
+
+================================================================================
+G. lib/domain/usecases/*.dart
+================================================================================
+แต่ละ usecase เป็นคลาสเรียบง่าย รับ repository ใน constructor และมี method call()
+- LoginUseCase.call(email, password) -> repository.login(email, password)
+- RegisterUseCase.call(...) -> repository.register(...)
+- LogoutUseCase.call() -> repository.logout()
+- GetAccountsUseCase.call() -> repository.getAccounts()
+- GetTransactionsUseCase.call(accountId) -> repository.getTransactions(accountId)
+- TransferUseCase.call(...) -> repository.transfer(...)
+
+================================================================================
+H. lib/data/datasources/auth_local_datasource.dart
+================================================================================
+class AuthLocalDataSource
+  ฟิลด์: storage (FlutterSecureStorage)
+  saveToken(token) -> เขียน token ลง secure storage
+  getToken() -> อ่าน token จาก secure storage
+  deleteToken() -> ลบ token ออกจาก secure storage
+
+================================================================================
+I. lib/data/datasources/auth_remote_datasource.dart
+================================================================================
+class AuthRemoteDataSource
+  ฟิลด์: dio, baseUrl
+  setAuthToken(token) -> ตั้งค่า header Authorization Bearer token
+  login(email, password) -> POST /api/v1/auth/login
+  register(...) -> POST /api/v1/auth/register
+  getProfile(token) -> GET /api/v1/users/me
+  logout(token) -> POST /api/v1/auth/logout
+  (ปัจจุบันยังไม่ถูกเรียกใช้จริง ใช้ mock ใน repository impl แทน)
+
+================================================================================
+J. lib/data/datasources/banking_remote_datasource.dart
+================================================================================
+class BankingRemoteDataSource
+  ฟิลด์: dio, baseUrl
+  setAuthToken(token) -> ตั้งค่า header Authorization
+  getAccounts(token) -> GET /api/v1/accounts
+  getTransactions(accountId, token) -> GET /api/v1/accounts/{id}/transactions
+  transfer(...) -> POST /api/v1/transfers
+  (ปัจจุบันยังไม่ถูกเรียกใช้จริง ใช้ mock ใน repository impl แทน)
+
+================================================================================
+K. lib/data/repositories/auth_repository_impl.dart
+================================================================================
+class AuthRepositoryImpl implements AuthRepository
+  - login(email, password):
+      * Mock: รอ 1 วินาที (จำลอง latency)
+      * ถ้า email = 'test@bank.com' และ password = '123456' -> คืน token mock + user mock
+      * ถ้าไม่ตรง -> โยน Exception 'อีเมลหรือรหัสผ่านไม่ถูกต้อง'
+  - register(...) -> Mock: คืน token mock + user ที่สร้างใหม่
+  - logout() -> ลบ token ใน storage + ล้าง auth header
+  - isLoggedIn() -> ตรวจสอบว่ามี token ใน storage หรือไม่
+  - getToken() -> คืน token จาก storage
+  - getCurrentUser() -> คืน mock user สำหรับทดสอบ
+
+================================================================================
+L. lib/data/repositories/banking_repository_impl.dart
+================================================================================
+class BankingRepositoryImpl implements BankingRepository
+  - getAccounts() -> Mock: คืน accounts 2 บัญชี
+      1. ออมทรัพย์ 1234567890 ยอด 55,000.00 THB
+      2. กระแสรายวัน 0987654321 ยอด 120,000.50 THB
+  - getTransactions(accountId) -> Mock: คืนธุรกรรม 4 รายการ
+      ฝาก 10,000 / โอนออก 5,000 / ถอน 2,000 / ฝาก 3,000
+  - transfer(...) -> Mock: รอ 1 วินาที -> คืน true เสมอ (ถ้า amount > 0)
+
+================================================================================
+M. lib/application/auth_notifier.dart
+================================================================================
+class AuthNotifier extends ChangeNotifier
+  ฟิลด์: _token, _user, _isLoading, _isAuthenticated
+  getter: token, user, isLoading, isAuthenticated
+  method init() -> ตรวจสอบว่าล็อกอินอยู่แล้วหรือไม่ (auto login)
+  method login(email, password) -> เรียก usecase login, เก็บ token, แจ้ง listeners
+  method register(...) -> เรียก usecase register, เก็บ token, แจ้ง listeners
+  method logout() -> เรียก usecase logout, ล้างข้อมูล, แจ้ง listeners
+
+================================================================================
+N. lib/application/banking_notifier.dart
+================================================================================
+class BankingNotifier extends ChangeNotifier
+  ฟิลด์: _accounts, _transactions, _isLoading
+  getter: accounts, transactions, isLoading
+  method loadAccounts() -> เรียก usecase getAccounts, เก็บผลใน _accounts
+  method loadTransactions(accountId) -> เรียก usecase getTransactions, เก็บใน _transactions
+  method transfer(...) -> เรียก usecase transfer, ถ้าสำเร็จโหลดบัญชีใหม่
+
+================================================================================
+O. lib/presentation/theme/app_theme.dart
+================================================================================
+class AppTheme
+  สีหลัก: primary = Navy (#1F3A5F), accent = เขียว (#2E8B57), danger = แดง (#D32F2F)
+  surface = พื้นหลังอ่อน, textPrimary, textSecondary
+  method lightTheme() -> คืน ThemeData ของ Material3 พร้อมสี, appBar, button, input, card
+
+================================================================================
+P. lib/presentation/widgets/bottom_nav.dart
+================================================================================
+class BottomNav extends StatelessWidget
+  ฟิลด์: currentIndex
+  build() -> คืน BottomNavigationBar 4 เมนู:
+      0 หน้าแรก (home), 1 ธุรกรรม (receipt_long), 2 โอนเงิน (send), 3 โปรไฟล์ (person)
+  onTap(i) -> Navigator.pushReplacementNamed ไปยัง route ตาม index
+
+================================================================================
+Q. lib/presentation/widgets/helpers.dart
+================================================================================
+- thbFormat -> NumberFormat สำหรับแสดงเงินบาท (฿ 55,000.00)
+- thDateFormat -> DateFormat สำหรับแสดงวันที่ภาษาไทย (dd/MM/yyyy HH:mm)
+- maskAccount(number) -> ซ่อนเลขบัญชี เหลือแค่ 4 ตัวท้าย เช่น ****7890
+- buildTransactionItem(tx) -> คืน ListTile widget แสดงไอคอน, ชื่อธุรกรรม, วันที่, จำนวนเงิน (+หรือ-)
+
+================================================================================
+R. lib/presentation/screens/login_screen.dart
+================================================================================
+class LoginScreen extends StatefulWidget
+  ฟิลด์: _emailCtrl, _passCtrl, _obscure
+  Widget build():
+    - Card กลางจอ พื้นหลังสี Navy
+    - TextField อีเมล (keyboardType: emailAddress)
+    - TextField รหัสผ่าน (obscureText, มีปุ่มแสดง/ซ่อนรหัส)
+    - ปุ่ม "เข้าสู่ระบบ" (ElevatedButton)
+        กดแล้ว: เรียก auth.login(email, password)
+        ถ้าสำเร็จ -> ไปที่ /home
+        ถ้าไม่สำเร็จ -> แสดง toast 'อีเมลหรือรหัสผ่านไม่ถูกต้อง'
+    - TextButton "ยังไม่มีบัญชี? สมัครสมาชิก" -> ไปที่ /register
+    - ข้อความท้าย: 'บัญชีทดสอบ: test@bank.com / 123456'
+
+================================================================================
+S. lib/presentation/screens/register_screen.dart
+================================================================================
+class RegisterScreen extends StatefulWidget
+  ฟิลด์: _nameCtrl, _emailCtrl, _phoneCtrl, _passCtrl, _obscure
+  Widget build():
+    - AppBar タイトル 'สมัครสมาชิก'
+    - TextField ชื่อ-นามสกุล, อีเมล, เบอร์โทร, รหัสผ่าน
+    - ปุ่ม "สมัครสมาชิก"
+        กดแล้ว: เรียก auth.register(name, email, phone, password)
+        ถ้าสำเร็จ -> ไปที่ /home
+        ถ้าไม่สำเร็จ -> แสดง toast 'สมัครสมาชิกไม่สำเร็จ'
+    - TextButton 'กลับไปเข้าสู่ระบบ' -> pop กลับหน้า login
+
+================================================================================
+T. lib/presentation/screens/home_screen.dart
+================================================================================
+class HomeScreen extends StatelessWidget
+  build() -> Scaffold
+    - AppBar タイトル 'Mobile Banking' + ปุ่ม logout (มุมขวาบน)
+      กด logout -> เรียก auth.logout() -> ไปที่ /login
+    - body: HomeBody (StatefulWidget)
+        initState() -> เรียก banking.loadAccounts() หลัง build เสร็จ
+        build() -> Consumer<BankingNotifier>
+          ถ้าโหลดอยู่ -> CircularProgressIndicator
+          ถ้าไม่มีบัญชี -> ข้อความ 'ไม่พบบัญชีธนาคาร'
+          ถ้ามีบัญชี -> ListView ของ Card แต่ละบัญชี:
+              Card แต่ละใบแสดง:
+                * ไอคอน account_balance
+                * ประเภทบัญชี (เช่น บัญชีออมทรัพย์)
+                * เลขที่บัญชี แบบซ่อน (****7890)
+                * ยอดเงิน (เช่น ฿55,000.00)
+                * สถานะ ปกติ (สีเขียว) / ถูกล็อก (สีแดง)
+              onTap(Card) -> โหลดธุรกรรมของบัญชีนั้น แล้วไปที่ /transactions
+    - bottomNavigationBar: BottomNav(currentIndex: 0)
+
+================================================================================
+U. lib/presentation/screens/transactions_screen.dart
+================================================================================
+class TransactionsScreen extends StatelessWidget
+  build():
+    - รับ arguments เป็น Account จาก route
+    - AppBar タイトル 'ธุรกรรม - {เลขที่บัญชี}'
+    - body: Consumer<BankingNotifier>
+      ถ้าโหลดอยู่ -> CircularProgressIndicator
+      ถ้าไม่มีธุรกรรม -> ข้อความ 'ไม่มีรายการธุรกรรม'
+      ถ้ามี -> ListView ของ buildTransactionItem แต่ละรายการ:
+          แสดงไอคอนลูกศร (ขึ้น=ออก ลง=เข้า), ชื่อธุรกรรม, วันที่, จำนวนเงิน (+หรือ-)
+    - bottomNavigationBar: BottomNav(currentIndex: 1)
+
+================================================================================
+V. lib/presentation/screens/transfer_screen.dart
+================================================================================
+class TransferScreen extends StatefulWidget
+  ฟิลด์: _toCtrl (ปลายทาง), _amountCtrl (จำนวน), _noteCtrl (หมายเหตุ), _selectedFrom (บัญชีต้นทาง)
+  Widget build():
+    - AppBar タイトル 'โอนเงิน'
+    - Consumer<BankingNotifier>
+      DropdownButtonFormField เลือกบัญชีต้นทาง
+      TextField เลขที่บัญชีปลายทาง
+      TextField จำนวนเงิน (฿)
+      TextField หมายเหตุ (ถ้ามี)
+      ปุ่ม 'ยืนยันโอนเงิน' (ElevatedButton)
+        กดแล้ว:
+          * ตรวจสอบ amount > 0 และกรอกเลขบัญชีปลายทาง
+          * ถ้าไม่ผ่าน -> แสดง toast 'กรอกข้อมูลให้ครบถ้วน'
+          * ถ้าผ่าน -> เรียก banking.transfer(fromAccountId, toAccountNumber, amount, note)
+          * ถ้าสำเร็จ -> pop กลับหน้าก่อนหน้า
+          * ถ้าไม่สำเร็จ -> แสดง toast 'โอนเงินไม่สำเร็จ'
+    - bottomNavigationBar: BottomNav(currentIndex: 2)
+
+================================================================================
+W. lib/presentation/screens/profile_screen.dart
+================================================================================
+class ProfileScreen extends StatelessWidget
+  build(): Consumer<AuthNotifier>
+    - CircleAvatar รูปผู้ใช้ (สี Navy)
+    - แสดงชื่อผู้ใช้และอีเมล
+    - ListTile อีเมล, เบอร์โทรศัพท์
+    - Divider
+    - ListTile 'ออกจากระบบ' (สีแดง)
+        กดแล้ว: เรียก auth.logout() -> ไปที่ /login
+    - bottomNavigationBar: BottomNav(currentIndex: 3)
+
+--------------------------------------------------------------------------------
+4. บัญชีทดสอบ (Mock Login)
+--------------------------------------------------------------------------------
+อีเมล: test@bank.com
+รหัสผ่าน: 123456
+
+หลัง login สำเร็จจะมี mock user ชื่อ "ทดสอบ ลูกค้า" และ mock accounts:
+- บัญชีออมทรัพย์ 1234567890 ยอด 55,000.00 THB (สถานะ: ปกติ)
+- บัญชีกระแสรายวัน 0987654321 ยอด 120,000.50 THB (สถานะ: ปกติ)
+
+mock ธุรกรรม 4 รายการสำหรับบัญชีแรก:
+1. ฝากเงิน 10,000.00 - เงินเดือนประจำเดือน (15 ธ.ค. 2566)
+2. โอนเงิน 5,000.00 -> 0987654321 - โอนให้พ่อแม่ (14 ธ.ค. 2566)
+3. ถอนเงิน 2,000.00 - ATM สาขาสีลม - ถอนเงินสด (13 ธ.ค. 2566)
+4. ฝากเงิน 3,000.00 - Mobile Banking - เติมเงินจากบัตรเครดิต (12 ธ.ค. 2566)
+
+--------------------------------------------------------------------------------
+5. ขั้นตอนถัดไปที่แนะนำ
+--------------------------------------------------------------------------------
+1. รันทดสอบบน emulator/เครื่องจริง: flutter run
+2. เมื่อ backend Go พร้อม แก้ไฟล์เหล่านี้ให้เรียก API จริง:
+   - lib/data/repositories/auth_repository_impl.dart
+   - lib/data/repositories/banking_repository_impl.dart
+3. ถ้าต้องการ commit ลง git branch main แจ้งได้ครับ
+
+================================================================================
+สิ้นสุดไฟล์สรุปโปรเจกต์
+================================================================================
